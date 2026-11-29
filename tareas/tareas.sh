@@ -6,6 +6,7 @@
 #    - Desde main.sh:   source "$BASE_DIR/tareas/tareas.sh"  y luego  tareas_menu
 #    - Solo (pruebas):  sudo bash tareas/tareas.sh
 #
+#  Usa gum para los menús si está instalado; si no, usa menús normales.
 #  Todas las funciones empiezan con "tareas_" para no chocar con los
 #  módulos de los demás integrantes.
 # =====================================================================
@@ -19,21 +20,71 @@ tareas_init() {
 }
 
 # ---------------------------------------------------------------------
-# Mensajes con color (propios del módulo para no depender de ui.sh)
+# Mensajes con color
 # ---------------------------------------------------------------------
 tareas_ok()     { echo -e "\e[32m[OK]\e[0m $*"; }
 tareas_error()  { echo -e "\e[31m[ERROR]\e[0m $*"; }
 tareas_info()   { echo -e "\e[36m[INFO]\e[0m $*"; }
-tareas_titulo() { echo -e "\e[1;33m$*\e[0m"; }
+tareas_titulo() { echo -e "\e[1;35m$*\e[0m"; }
 tareas_pausa()  { echo; read -rp "Presiona ENTER para continuar..." _; }
 
-tareas_confirmar() {               # $1 = pregunta  -> 0 si responde s
+# ---------------------------------------------------------------------
+# Interfaz: gum si está instalado, menús normales si no
+# ---------------------------------------------------------------------
+tareas_hay_gum() { command -v gum >/dev/null 2>&1; }
+
+# Muestra un menú y deja el número elegido en TAREAS_OP
+# Uso: tareas_elegir "Título" "1) Opción" "2) Opción" ... "0) Regresar"
+tareas_elegir() {
+    local titulo="$1" sel
+    shift
+    if tareas_hay_gum; then
+        sel="$(gum choose --cursor.foreground="212" --header.foreground="99" \
+                          --header " $titulo " "$@")" || sel=""
+        if [[ -n "$sel" ]]; then
+            TAREAS_OP="${sel%%)*}"
+        else
+            TAREAS_OP="0"            # Esc = regresar
+        fi
+    else
+        tareas_titulo "=========== $titulo ==========="
+        printf '  %s\n' "$@"
+        read -rp "Elige una opción: " TAREAS_OP
+    fi
+}
+
+# Pide un dato y lo deja en TAREAS_RESP (ENTER = valor sugerido)
+# Uso: tareas_leer "Texto" "valor sugerido"
+tareas_leer() {
+    local texto="$1" sugerido="$2"
+    if tareas_hay_gum; then
+        TAREAS_RESP="$(gum input --prompt "$texto: " --width 90 \
+                         --placeholder "${sugerido:-escribe aquí}")" || TAREAS_RESP=""
+        TAREAS_RESP="${TAREAS_RESP:-$sugerido}"
+        echo "  $texto: $TAREAS_RESP"      # deja visible lo que se capturó
+    else
+        if [[ -n "$sugerido" ]]; then
+            read -rp "  $texto [$sugerido]: " TAREAS_RESP
+        else
+            read -rp "  $texto: " TAREAS_RESP
+        fi
+        TAREAS_RESP="${TAREAS_RESP:-$sugerido}"
+    fi
+}
+
+# Pregunta sí/no  -> regresa 0 si la respuesta es sí
+tareas_confirmar() {
     local r
+    if tareas_hay_gum; then
+        gum confirm --affirmative "Sí" --negative "No" "$1"
+        return
+    fi
     read -rp "$1 (s/n): " r
     [[ "$r" =~ ^[sS]$ ]]
 }
 
-tareas_log() {                     # Guarda en la bitácora lo que hace el menú
+# Guarda en la bitácora lo que hace el menú
+tareas_log() {
     mkdir -p "$(dirname "$TAREAS_LOG")"
     echo "$(date '+%F %T') | menu | $*" >> "$TAREAS_LOG"
     # También en el log general del proyecto (LOG_FILE de tienda.conf)
@@ -174,13 +225,11 @@ tareas_campo_valido() {            # $1 = valor  $2 = mínimo  $3 = máximo
     return 0
 }
 
-tareas_leer_campo() {              # $1 etiqueta $2 default $3 min $4 max -> TAREAS_CAMPO
-    local valor
+tareas_leer_campo() {              # $1 etiqueta $2 sugerido $3 min $4 max -> TAREAS_CAMPO
     while true; do
-        read -rp "  $1 ($3-$4) [$2]: " valor
-        valor="${valor:-$2}"
-        if tareas_campo_valido "$valor" "$3" "$4"; then
-            TAREAS_CAMPO="$valor"
+        tareas_leer "$1 ($3-$4)" "$2"
+        if tareas_campo_valido "$TAREAS_RESP" "$3" "$4"; then
+            TAREAS_CAMPO="$TAREAS_RESP"
             return 0
         fi
         tareas_error "Valor inválido. Usa un número entre $3 y $4, * , rango (1-5), lista (1,15) o paso (*/5)."
@@ -206,11 +255,11 @@ tareas_cron_agregar() {            # $1 = línea completa
     echo
     echo "  Línea que se agregará al crontab:"
     echo -e "  \e[1m$linea\e[0m"
-    tareas_confirmar "¿Programar esta tarea?" || { tareas_info "Cancelado."; return; }
+    tareas_confirmar "¿Programar esta tarea?" || { tareas_info "Cancelado."; return 0; }
 
     if crontab -l 2>/dev/null | grep -Fqx -- "$linea"; then
         tareas_info "Esa tarea ya estaba programada."
-        return
+        return 0
     fi
     if ( crontab -l 2>/dev/null; echo "$linea" ) | crontab -; then
         tareas_ok "Tarea programada en cron."
@@ -218,6 +267,7 @@ tareas_cron_agregar() {            # $1 = línea completa
     else
         tareas_error "cron rechazó la línea. Revisa el horario o el comando."
     fi
+    return 0
 }
 
 tareas_cron_listar() {
@@ -232,6 +282,7 @@ tareas_cron_listar() {
         tareas_titulo "--- Tareas cron del usuario $(basename "$f") ---"
         grep -v '^[[:space:]]*$' "$f"
     done
+    return 0
 }
 
 tareas_cron_ejemplo_corte() {
@@ -254,31 +305,32 @@ tareas_cron_personalizada() {
     local cmd
     tareas_titulo "Programar tarea personalizada (cron)"
     tareas_info "Escribe el comando con rutas completas. Ej: /usr/bin/df -h >> $TIENDA_DIR/logs/disco.log"
-    read -rp "  Comando a ejecutar: " cmd
-    [[ -n "$cmd" ]] || { tareas_error "No escribiste ningún comando."; return; }
+    tareas_leer "Comando a ejecutar" ""
+    cmd="$TAREAS_RESP"
+    [[ -n "$cmd" ]] || { tareas_error "No escribiste ningún comando."; return 0; }
     cmd="${cmd//%/\\%}"            # En cron el % es especial: se escapa solo
     tareas_pedir_horario_cron 0 '*' '*' '*' '*'
     tareas_cron_agregar "$TAREAS_HORARIO $cmd"
 }
 
 tareas_cron_eliminar() {
-    local -a todas=() idx=()
+    local -a todas=() idx=() opciones=()
     local i n re_vacia='^[[:space:]]*(#|$)'
 
     mapfile -t todas < <(crontab -l 2>/dev/null)
-    tareas_titulo "--- Tareas cron de root ---"
     for i in "${!todas[@]}"; do
         [[ "${todas[i]}" =~ $re_vacia ]] && continue
         idx+=("$i")
-        printf "  %2d) %s\n" "${#idx[@]}" "${todas[i]}"
+        opciones+=("${#idx[@]}) ${todas[i]}")
     done
-    (( ${#idx[@]} )) || { tareas_info "No hay tareas para eliminar."; return; }
+    (( ${#idx[@]} )) || { tareas_info "No hay tareas para eliminar."; return 0; }
 
-    read -rp "Número de la tarea a eliminar (0 = cancelar): " n
-    [[ "$n" =~ ^[0-9]+$ ]] && (( n >= 1 && n <= ${#idx[@]} )) || { tareas_info "Cancelado."; return; }
+    tareas_elegir "Elige la tarea cron a eliminar" "${opciones[@]}" "0) Cancelar"
+    n="$TAREAS_OP"
+    [[ "$n" =~ ^[0-9]+$ ]] && (( n >= 1 && n <= ${#idx[@]} )) || { tareas_info "Cancelado."; return 0; }
 
     i="${idx[n-1]}"
-    tareas_confirmar "¿Eliminar: ${todas[i]}?" || { tareas_info "Cancelado."; return; }
+    tareas_confirmar "¿Eliminar: ${todas[i]}?" || { tareas_info "Cancelado."; return 0; }
     tareas_log "CRON eliminada: ${todas[i]}"
     unset 'todas[i]'
 
@@ -291,27 +343,25 @@ tareas_cron_eliminar() {
 }
 
 tareas_menu_cron() {
-    local op
     while true; do
         clear
-        tareas_titulo "=========== AUTOMATIZACIÓN CON CRON (tareas repetitivas) ==========="
-        echo "  1) Listar tareas programadas"
-        echo "  2) Ejemplo 1: Corte de caja diario        (sugerido 23:30 diario)"
-        echo "  3) Ejemplo 2: Reporte de inventario        (sugerido lunes 07:00)"
-        echo "  4) Programar tarea personalizada"
-        echo "  5) Eliminar una tarea"
-        echo "  6) Ver bitácora de ejecución"
-        echo "  0) Regresar"
-        read -rp "Elige una opción: " op
+        tareas_elegir "AUTOMATIZACIÓN CON CRON (tareas repetitivas)" \
+            "1) Listar tareas programadas" \
+            "2) Ejemplo 1: Corte de caja diario (sugerido 23:30 diario)" \
+            "3) Ejemplo 2: Reporte de inventario (sugerido lunes 07:00)" \
+            "4) Programar tarea personalizada" \
+            "5) Eliminar una tarea" \
+            "6) Ver bitácora de ejecución" \
+            "0) Regresar"
         echo
-        case "$op" in
+        case "$TAREAS_OP" in
             1) tareas_cron_listar ;;
             2) tareas_cron_ejemplo_corte ;;
             3) tareas_cron_ejemplo_inventario ;;
             4) tareas_cron_personalizada ;;
             5) tareas_cron_eliminar ;;
             6) tareas_ver_bitacora ;;
-            0) return ;;
+            0) return 0 ;;
             *) tareas_error "Opción no válida." ;;
         esac
         tareas_pausa
@@ -332,8 +382,8 @@ tareas_pedir_fecha_at() {          # $1 = hora sugerida HH:MM
     tareas_info "Indica CUÁNDO se ejecutará (escribe 'prueba' en la hora para que corra en 1 minuto)"
 
     while true; do
-        read -rp "  Hora HH:MM [${1}]: " hora
-        hora="${hora:-$1}"
+        tareas_leer "Hora HH:MM" "$1"
+        hora="$TAREAS_RESP"
         if [[ "$hora" == "prueba" ]]; then
             TAREAS_AT_ARGS=(now + 1 minute)
             TAREAS_AT_TEXTO="dentro de 1 minuto"
@@ -351,8 +401,8 @@ tareas_pedir_fecha_at() {          # $1 = hora sugerida HH:MM
     fi
 
     while true; do
-        read -rp "  Fecha AAAA-MM-DD [$sug_fecha]: " fecha
-        fecha="${fecha:-$sug_fecha}"
+        tareas_leer "Fecha AAAA-MM-DD" "$sug_fecha"
+        fecha="$TAREAS_RESP"
         if [[ ! "$fecha" =~ $re_fecha ]] || ! date -d "$fecha" >/dev/null 2>&1; then
             tareas_error "Fecha inválida. Ejemplo: $(date -d tomorrow +%F)"
             continue
@@ -374,7 +424,7 @@ tareas_at_programar() {            # $1 = comando
     echo
     echo "  Comando : $cmd"
     echo "  Cuándo  : $TAREAS_AT_TEXTO"
-    tareas_confirmar "¿Programar esta tarea?" || { tareas_info "Cancelado."; return; }
+    tareas_confirmar "¿Programar esta tarea?" || { tareas_info "Cancelado."; return 0; }
 
     if salida="$(echo "$cmd" | at "${TAREAS_AT_ARGS[@]}" 2>&1)"; then
         tareas_ok "Tarea programada en at."
@@ -384,13 +434,34 @@ tareas_at_programar() {            # $1 = comando
         tareas_error "at no aceptó la tarea:"
         echo "$salida"
     fi
+    return 0
 }
 
 tareas_at_listar() {
     tareas_titulo "--- Cola de tareas at (atq) ---"
-    echo "  Nº   Fecha y hora               Cola  Usuario"
-    atq | sort -k1,1n | sed 's/^/  /'
-    [[ -n "$(atq)" ]] || echo "  (no hay tareas pendientes)"
+    if [[ -n "$(atq)" ]]; then
+        echo "  Nº   Fecha y hora               Cola  Usuario"
+        atq | sort -k1,1n | sed 's/^/  /'
+    else
+        echo "  (no hay tareas pendientes)"
+    fi
+    return 0
+}
+
+# Muestra las tareas at como menú y deja el número elegido en TAREAS_OP
+tareas_at_elegir() {               # $1 = título
+    local -a opciones=()
+    local linea
+    while read -r linea; do
+        [[ -n "$linea" ]] && opciones+=("${linea%%[[:space:]]*}) ${linea#*[[:space:]]}")
+    done < <(atq | sort -k1,1n)
+
+    if (( ${#opciones[@]} == 0 )); then
+        tareas_info "No hay tareas at pendientes."
+        TAREAS_OP="0"
+        return 0
+    fi
+    tareas_elegir "$1" "${opciones[@]}" "0) Cancelar"
 }
 
 tareas_at_ejemplo_precios() {
@@ -411,8 +482,9 @@ tareas_at_personalizada() {
     local cmd
     tareas_titulo "Programar tarea personalizada (at)"
     tareas_info "Ej: echo \"Inventario físico mañana\" >> $TIENDA_DIR/logs/avisos.log"
-    read -rp "  Comando a ejecutar: " cmd
-    [[ -n "$cmd" ]] || { tareas_error "No escribiste ningún comando."; return; }
+    tareas_leer "Comando a ejecutar" ""
+    cmd="$TAREAS_RESP"
+    [[ -n "$cmd" ]] || { tareas_error "No escribiste ningún comando."; return 0; }
     tareas_pedir_fecha_at "$(date -d '+1 hour' +%H:00)"
     tareas_at_programar "$cmd"
 }
@@ -423,23 +495,23 @@ tareas_at_existe() {               # $1 = número de tarea
 
 tareas_at_ver() {
     local n
-    tareas_at_listar
-    [[ -n "$(atq)" ]] || return 0
-    read -rp "Número de la tarea a revisar: " n
-    tareas_at_existe "$n" || { tareas_error "Esa tarea no existe."; return; }
+    tareas_at_elegir "Elige la tarea at a revisar"
+    n="$TAREAS_OP"
+    [[ "$n" == "0" ]] && return 0
+    tareas_at_existe "$n" || { tareas_error "Esa tarea no existe."; return 0; }
     echo
     tareas_titulo "--- Comando que ejecutará la tarea $n ---"
     at -c "$n" | grep -v '^[[:space:]]*$' | tail -n 3
+    return 0
 }
 
 tareas_at_cancelar() {
     local n
-    tareas_at_listar
-    [[ -n "$(atq)" ]] || return 0
-    read -rp "Número de la tarea a cancelar (0 = cancelar): " n
-    [[ "$n" == "0" ]] && { tareas_info "Cancelado."; return; }
-    tareas_at_existe "$n" || { tareas_error "Esa tarea no existe."; return; }
-    tareas_confirmar "¿Cancelar la tarea $n?" || { tareas_info "Cancelado."; return; }
+    tareas_at_elegir "Elige la tarea at a cancelar"
+    n="$TAREAS_OP"
+    [[ "$n" == "0" ]] && { tareas_info "Cancelado."; return 0; }
+    tareas_at_existe "$n" || { tareas_error "Esa tarea no existe."; return 0; }
+    tareas_confirmar "¿Cancelar la tarea $n?" || { tareas_info "Cancelado."; return 0; }
     if atrm "$n"; then
         tareas_ok "Tarea $n cancelada."
         tareas_log "AT cancelada: tarea $n"
@@ -448,21 +520,19 @@ tareas_at_cancelar() {
 }
 
 tareas_menu_at() {
-    local op
     while true; do
         clear
-        tareas_titulo "=========== AUTOMATIZACIÓN CON AT (tareas de una sola vez) ==========="
-        echo "  1) Ver cola de tareas pendientes"
-        echo "  2) Ejemplo 1: Cambio de precios nocturno   (sugerido 02:00)"
-        echo "  3) Ejemplo 2: Activar promoción             (fecha a elegir)"
-        echo "  4) Programar tarea personalizada"
-        echo "  5) Ver el comando de una tarea"
-        echo "  6) Cancelar una tarea"
-        echo "  7) Ver bitácora de ejecución"
-        echo "  0) Regresar"
-        read -rp "Elige una opción: " op
+        tareas_elegir "AUTOMATIZACIÓN CON AT (tareas de una sola vez)" \
+            "1) Ver cola de tareas pendientes" \
+            "2) Ejemplo 1: Cambio de precios nocturno (sugerido 02:00)" \
+            "3) Ejemplo 2: Activar promoción (fecha a elegir)" \
+            "4) Programar tarea personalizada" \
+            "5) Ver el comando de una tarea" \
+            "6) Cancelar una tarea" \
+            "7) Ver bitácora de ejecución" \
+            "0) Regresar"
         echo
-        case "$op" in
+        case "$TAREAS_OP" in
             1) tareas_at_listar ;;
             2) tareas_at_ejemplo_precios ;;
             3) tareas_at_ejemplo_promocion ;;
@@ -470,7 +540,7 @@ tareas_menu_at() {
             5) tareas_at_ver ;;
             6) tareas_at_cancelar ;;
             7) tareas_ver_bitacora ;;
-            0) return ;;
+            0) return 0 ;;
             *) tareas_error "Opción no válida." ;;
         esac
         tareas_pausa
@@ -487,26 +557,23 @@ tareas_ver_bitacora() {
     else
         echo "  (todavía no hay registros)"
     fi
+    return 0
 }
 
 # Función que llama main.sh
 tareas_menu() {
-    local op
     tareas_init
     tareas_verificar_servicios || { tareas_pausa; return 0; }
     tareas_preparar_scripts
 
     while true; do
         clear
-        tareas_titulo "================ AUTOMATIZACIÓN DE TAREAS ================"
-        echo "  Responsable: Coord. de Inventario (coord_almacen)"
-        echo
-        echo "  1) Cron  - tareas repetitivas (diarias, semanales...)"
-        echo "  2) At    - tareas de una sola vez"
-        echo "  3) Ver bitácora de ejecución"
-        echo "  0) Regresar al menú principal"
-        read -rp "Elige una opción: " op
-        case "$op" in
+        tareas_elegir "AUTOMATIZACIÓN DE TAREAS" \
+            "1) Cron - tareas repetitivas (diarias, semanales...)" \
+            "2) At - tareas de una sola vez" \
+            "3) Ver bitácora de ejecución" \
+            "0) Regresar al menú principal"
+        case "$TAREAS_OP" in
             1) tareas_menu_cron ;;
             2) tareas_menu_at ;;
             3) echo; tareas_ver_bitacora; tareas_pausa ;;
