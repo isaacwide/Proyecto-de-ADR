@@ -39,10 +39,39 @@ gestion_log() {
 
 gestion_pausa() { read -rp $'\nPresiona Enter para continuar...' _; }
 
+gestion_hay_gum() { command -v gum >/dev/null 2>&1; }
+
+gestion_leer() {
+    local resp
+    if gestion_hay_gum; then
+        resp=$(gum input --prompt "$1: " --placeholder "escribe aquí" --width 60) || resp=""
+        echo "  $1: $resp" >&2
+    else
+        read -rp "$1: " resp
+    fi
+    printf '%s' "$resp"
+}
+
 gestion_confirmar() {
+    if gestion_hay_gum; then
+        gum confirm --affirmative "Sí" --negative "No" "$1"
+        return
+    fi
     local resp
     read -rp "$1 (s/N): " resp
     [[ "$resp" =~ ^[sS]$ ]]
+}
+
+gestion_elegir_grupo() {
+    local g
+    if gestion_hay_gum; then
+        g=$(gum choose --cursor.foreground="212" --header.foreground="99" \
+            --header " Grupo del usuario " "${GESTION_GRUPOS[@]}") || g=""
+    else
+        echo "Grupos departamentales: ${GESTION_GRUPOS[*]}" >&2
+        read -rp "Grupo del usuario: " g
+    fi
+    printf '%s' "$g"
 }
 
 gestion_requiere_root() {
@@ -73,7 +102,7 @@ gestion_grupo_protegido() {
 
 gestion_alta_grupo() {
     local grupo="$1"
-    [[ -z "$grupo" ]] && read -rp "Nombre del grupo nuevo: " grupo
+    [[ -z "$grupo" ]] && grupo=$(gestion_leer "Nombre del grupo nuevo")
 
     if ! gestion_nombre_valido "$grupo"; then
         gestion_error "Nombre inválido: '$grupo' (usa minúsculas, números, _ o -)."
@@ -95,7 +124,7 @@ gestion_alta_grupo() {
 
 gestion_baja_grupo() {
     local grupo="$1"
-    [[ -z "$grupo" ]] && read -rp "Grupo a eliminar: " grupo
+    [[ -z "$grupo" ]] && grupo=$(gestion_leer "Grupo a eliminar")
 
     if ! gestion_grupo_existe "$grupo"; then
         gestion_error "El grupo '$grupo' no existe."
@@ -128,7 +157,7 @@ gestion_baja_grupo() {
 
 gestion_consulta_grupo() {
     local grupo="$1"
-    [[ -z "$grupo" ]] && read -rp "Grupo a consultar: " grupo
+    [[ -z "$grupo" ]] && grupo=$(gestion_leer "Grupo a consultar")
 
     if ! gestion_grupo_existe "$grupo"; then
         gestion_error "El grupo '$grupo' no existe."
@@ -174,7 +203,7 @@ gestion_listar_grupos() {
 
 gestion_alta_usuario() {
     local usuario="$1" grupo="$2"
-    [[ -z "$usuario" ]] && read -rp "Nombre del usuario nuevo: " usuario
+    [[ -z "$usuario" ]] && usuario=$(gestion_leer "Nombre del usuario nuevo")
 
     if ! gestion_nombre_valido "$usuario"; then
         gestion_error "Nombre inválido: '$usuario'."
@@ -185,10 +214,7 @@ gestion_alta_usuario() {
         return 0
     fi
 
-    if [[ -z "$grupo" ]]; then
-        echo "Grupos departamentales: ${GESTION_GRUPOS[*]}"
-        read -rp "Grupo del usuario: " grupo
-    fi
+    [[ -z "$grupo" ]] && grupo=$(gestion_elegir_grupo)
     if ! gestion_grupo_existe "$grupo"; then
         gestion_error "El grupo '$grupo' no existe. Créalo primero."
         return 1
@@ -212,7 +238,7 @@ gestion_alta_usuario() {
 
 gestion_baja_usuario() {
     local usuario="$1"
-    [[ -z "$usuario" ]] && read -rp "Usuario a eliminar: " usuario
+    [[ -z "$usuario" ]] && usuario=$(gestion_leer "Usuario a eliminar")
 
     if ! gestion_usuario_existe "$usuario"; then
         gestion_error "El usuario '$usuario' no existe."
@@ -241,7 +267,7 @@ gestion_baja_usuario() {
 
 gestion_consulta_usuario() {
     local usuario="$1"
-    [[ -z "$usuario" ]] && read -rp "Usuario a consultar: " usuario
+    [[ -z "$usuario" ]] && usuario=$(gestion_leer "Usuario a consultar")
 
     if ! gestion_usuario_existe "$usuario"; then
         gestion_error "El usuario '$usuario' no existe."
@@ -337,28 +363,31 @@ gestion_borrar_plantilla() {
 gestion_menu() {
     gestion_requiere_root || return 1
 
-    local opcion
+    local opcion sel
+    local opciones=(
+        "1) Alta de usuario"
+        "2) Baja de usuario"
+        "3) Consultar usuario"
+        "4) Ver los 6 empleados"
+        "5) Alta de grupo"
+        "6) Baja de grupo"
+        "7) Consultar grupo"
+        "8) Ver los 3 grupos"
+        "9) Cargar plantilla (demo)"
+        "10) Borrar plantilla (demo)"
+        "0) Regresar"
+    )
     while true; do
         clear 2>/dev/null
-        echo "=============================================="
-        echo "   MÓDULO 1: USUARIOS Y GRUPOS — SUPERMERCADO"
-        echo "=============================================="
-        echo "  USUARIOS"
-        echo "   1) Alta de usuario"
-        echo "   2) Baja de usuario"
-        echo "   3) Consultar usuario"
-        echo "   4) Ver los 6 empleados de la tienda"
-        echo "  GRUPOS"
-        echo "   5) Alta de grupo"
-        echo "   6) Baja de grupo"
-        echo "   7) Consultar miembros de un grupo"
-        echo "   8) Ver los 3 grupos departamentales"
-        echo "  DEMO"
-        echo "   9) Cargar plantilla (3 grupos + 6 empleados)"
-        echo "  10) Borrar plantilla"
-        echo "   0) Regresar al menú principal"
-        echo "----------------------------------------------"
-        read -rp "Elige una opción: " opcion
+        if gestion_hay_gum; then
+            sel=$(gum choose --cursor="➜ " --cursor.foreground="212" --header.foreground="99" \
+                --header " Módulo 1: Usuarios y Grupos " "${opciones[@]}") || sel="0)"
+            opcion="${sel%%)*}"
+        else
+            echo "===== MÓDULO 1: USUARIOS Y GRUPOS ====="
+            printf '  %s\n' "${opciones[@]}"
+            read -rp "Elige una opción: " opcion
+        fi
 
         case "$opcion" in
             1)  gestion_alta_usuario ;;
