@@ -1,29 +1,38 @@
 #!/usr/bin/env bash
+gestion_error() { printf '\e[31m[ERROR]\e[0m %s\n' "$*" >&2; }
+
 
 seguridad_menu() {
     local opcion
 
-    while true; do
-
-        echo
-        echo "==== Menu de Seguridad y Monitoreo ===="
-        echo "1. Revisar Cacti"
-        echo "2. Revisar Nagios"
-        echo "3. Capturar tráfico con tshark"
-        echo "4. Explorar equipos con Nmap"
-        echo "5. Volver"
-
-        read -r -p "Seleccione una opción: " opcion || return 0
+     while true; do
+        [[ -t 1 ]] && clear
+        if command -v gum >/dev/null 2>&1 && [[ -t 0 && -t 1 ]]; then
+            opcion=$(gum choose \
+                --cursor="➜ " \
+                --cursor.foreground="212" \
+                --header=" Seleciona una opcion  " \
+                --header.foreground="99" \
+                "1. seguridad_cacti " \
+                "2. seguridad_nagios" \
+                "3. seguridad_captura" \
+                "4. seguridad_nmap" \
+                "5. Salir") || return 0
+            opcion="${opcion%%.*}"
+        else
+            printf '\n1. seguridad_cacti\n2. seguridad_nagios\n3. seguridad_captura\n4. seguridad_nmap\n5. Salir\n'
+            read -r -p "Seleccione una opción: " opcion || return 0
+        fi
 
         case "$opcion" in
             1) seguridad_cacti ;;
             2) seguridad_nagios ;;
             3) seguridad_captura ;;
             4) seguridad_nmap ;;
-            5) return ;;
-            *) echo "Opción invalida" ;;
+            5) return 0 ;;
+            *) gestion_error "Opción inválida." ;;
         esac
-        # Conserva el resultado en pantalla durante el uso interactivo.
+
         if [[ -t 0 && -t 1 ]]; then
             read -r -p "Presiona Enter para continuar..." || return 0
         fi

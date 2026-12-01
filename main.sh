@@ -35,11 +35,13 @@ while true; do
 
       1|*"Gestion"*)
             #función  gestion.sh
-            echo "Entrando a Gestión..."
+            echo "Entrando a Gestion..."
+            gestion_menu
        ;;
       2|*"Tareas"*)
             #función de tareas.sh
             echo "Entrando a Tareas..."
+            tareas_menu
         ;;
       3|*"Respaldo"*)
         echo "Entrando en Respaldo "
