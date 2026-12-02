@@ -186,19 +186,21 @@ gestion_consulta_grupo() {
     fi
 }
 
+
+
+#ahora si mostramos bien los grupos 
 gestion_listar_grupos() {
     echo
-    printf '%-15s %-8s %s\n' "GRUPO" "GID" "ESTADO"
-    printf '%-15s %-8s %s\n' "-----" "---" "------"
-    local g gid
-    for g in "${GESTION_GRUPOS[@]}"; do
-        if gestion_grupo_existe "$g"; then
-            gid=$(getent group "$g" | cut -d: -f3)
-            printf '%-15s %-8s \e[32m%s\e[0m\n' "$g" "$gid" "creado"
-        else
-            printf '%-15s %-8s \e[33m%s\e[0m\n' "$g" "-" "no existe"
+    printf '%-20s %-8s %s\n' "GRUPO" "GID" "MIEMBROS (PRINC. / SEC.)"
+    printf '%-20s %-8s %s\n' "-----" "---" "------------------------"
+    local grp gid sec princ todos
+    while IFS=: read -r grp _ gid sec; do
+        if [[ $gid -ge 1000 && "$grp" != "nobody" ]]; then
+            princ=$(getent passwd | awk -F: -v g="$gid" '$4==g {print $1}' | paste -sd, -)
+            todos="${princ}${princ:+${sec:+,}}${sec}"
+            printf '%-20s %-8s %s\n' "$grp" "$gid" "${todos:--}"
         fi
-    done
+    done < <(getent group)
 }
 
 gestion_alta_usuario() {
@@ -294,18 +296,45 @@ gestion_consulta_usuario() {
     fi
 }
 
-gestion_listar_empleados() {
+#cambio ahora se se listan los usuarios 
+
+gestion_listar_usuarios_sistema() {
     echo
-    printf '%-16s %-13s %-32s %s\n' "USUARIO" "GRUPO" "PUESTO" "ESTADO"
-    printf '%-16s %-13s %-32s %s\n' "-------" "-----" "------" "------"
-    local u
-    for u in "${GESTION_EMPLEADOS[@]}"; do
-        if gestion_usuario_existe "$u"; then
-            printf '%-16s %-13s %-32s \e[32m%s\e[0m\n' "$u" "${GESTION_GRUPO_DE[$u]}" "${GESTION_PUESTO_DE[$u]}" "activo"
-        else
-            printf '%-16s %-13s %-32s \e[33m%s\e[0m\n' "$u" "${GESTION_GRUPO_DE[$u]}" "${GESTION_PUESTO_DE[$u]}" "no existe"
+    printf '%-16s %-8s %-15s %s\n' "USUARIO" "UID" "GRUPO_PRINC" "PUESTO / DESCRIPCIÓN"
+    printf '%-16s %-8s %-15s %s\n' "-------" "---" "-----------" "--------------------"
+    local u uid gid grp puesto
+    while IFS=: read -r u _ uid gid _ _ _; do
+        if [[ $uid -ge 1000 && "$u" != "nobody" ]]; then
+            grp=$(getent group "$gid" | cut -d: -f1)
+            puesto="${GESTION_PUESTO_DE[$u]:-Usuario personalizado}"
+            printf '%-16s %-8s %-15s %s\n' "$u" "$uid" "${grp:-$gid}" "$puesto"
         fi
-    done
+    done < <(getent passwd)
+}
+
+#vamos a gestionar los procesos que tiene el usuario 
+gestion_procesos_usuario(){
+    local usuario="$1"
+    [[ -z "$usuario" ]] && usuario=$(gestion_leer "Usuario a consultar")
+
+    if ! gestion_usuario_existe "$usuario"; then
+        gestion_error "El usuario '$usuario' no existe."
+        return 1
+    fi
+
+
+    # imprimimpos los procesos activos del usuario
+    echo
+    gestion_info "Procesos activos de '$usuario':"
+    ps -u "$usuario" -o pid,ppid,cmd --sort=pid
+
+
+}
+
+gestion_procesos_sistema() {
+    echo
+    gestion_info "Procesos activos del sistema:"
+    ps -e -o user,pid,ppid,cmd --sort=user,pid
 }
 
 gestion_cargar_plantilla() {
@@ -368,13 +397,15 @@ gestion_menu() {
         "1) Alta de usuario"
         "2) Baja de usuario"
         "3) Consultar usuario"
-        "4) Ver los 6 empleados"
+        "4) Ver empleados"
         "5) Alta de grupo"
         "6) Baja de grupo"
         "7) Consultar grupo"
-        "8) Ver los 3 grupos"
+        "8) Listar grupos "
         "9) Cargar plantilla (demo)"
         "10) Borrar plantilla (demo)"
+        "11) Ver procesos de usuario"
+        "12) Ver procesos del sistema"
         "0) Regresar"
     )
     while true; do
@@ -393,13 +424,15 @@ gestion_menu() {
             1)  gestion_alta_usuario ;;
             2)  gestion_baja_usuario ;;
             3)  gestion_consulta_usuario ;;
-            4)  gestion_listar_empleados ;;
+            4)  gestion_listar_usuarios_sistema ;;
             5)  gestion_alta_grupo ;;
             6)  gestion_baja_grupo ;;
             7)  gestion_consulta_grupo ;;
             8)  gestion_listar_grupos ;;
             9)  gestion_cargar_plantilla ;;
             10) gestion_borrar_plantilla ;;
+            11) gestion_procesos_usuario ;;
+            12) gestion_procesos_sistema ;;
             0)  return 0 ;;
             *)  gestion_error "Opción no válida." ;;
         esac

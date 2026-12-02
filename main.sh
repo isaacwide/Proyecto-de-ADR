@@ -45,6 +45,7 @@ while true; do
         ;;
       3|*"Respaldo"*)
         echo "Entrando en Respaldo "
+        respaldo_menu
         ;;
       4|*"Seguridad"*)
             seguridad_menu
