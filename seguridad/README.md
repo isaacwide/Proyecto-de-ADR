@@ -1,8 +1,7 @@
 # Seguridad y monitoreo
 
-El módulo reúne consultas para Cacti, Nagios, tshark y Nmap. Está preparado
-para Fedora con systemd. Las consultas no instalan herramientas ni arrancan
-servicios automáticamente.
+El módulo abre Cacti y Nagios en el navegador y ofrece capturas con tshark y
+diagnóstico con Nmap. Está preparado para AlmaLinux.
 
 ## Ejecución
 
@@ -41,24 +40,14 @@ Confirma los valores de `config/tienda.conf` con el responsable de integración:
 | `INTERFAZ_RED` | Interfaz de captura. Consulta los nombres disponibles con `tshark -D`. |
 | `DIR_BACKUP` | Carpeta donde se guardan las capturas; el usuario debe poder crear archivos allí. |
 
-Cacti se consulta por defecto en `http://localhost/cacti/`. Para otra dirección,
-define `CACTI_URL` en la configuración o pásala al ejecutar el módulo:
-
-```bash
-CACTI_URL=http://localhost/cacti/ bash seguridad/seguridad.sh
-```
-
-`localhost` se refiere al equipo donde ejecutas el script.
+Las direcciones de Cacti y Nagios están definidas directamente en
+`seguridad/seguridad.sh` y se abren únicamente con el navegador predeterminado
+del escritorio mediante `xdg-open`.
 
 ## Opciones
 
-1. **Cacti:** consulta los servicios `httpd` y `snmpd` y el estado HTTP de su
-   página con `curl`. Abre la página en el navegador para confirmar que las
-   gráficas tienen datos recientes. Una página accesible no confirma que el
-   recolector de Cacti ni sus gráficas estén funcionando correctamente.
-2. **Nagios:** consulta el servicio `nagios` y permite enviar tres pings a una
-   terminal POS. La falta de respuesta también puede deberse a un bloqueo de
-   ICMP. El monitoreo continuo y las alertas requieren configurar Nagios.
+1. **Cacti:** abre directamente `http://192.168.122.117/cacti/` en el navegador.
+2. **Nagios:** abre directamente `http://192.168.122.117/nagios/` en el navegador.
 3. **tshark:** lista interfaces y captura durante 30 segundos en la interfaz
    configurada. Admite un filtro de captura opcional como `tcp` o
    `host 192.168.10.20`. Guarda un `.pcap` con nombre único en `DIR_BACKUP`.
@@ -72,14 +61,14 @@ CACTI_URL=http://localhost/cacti/ bash seguridad/seguridad.sh
 
 ## Dependencias y estado de validación
 
-En Linux se necesitan `systemctl`, `curl`, `ping`, `tshark`, `nmap` y las
-herramientas básicas de Bash/GNU. Cacti, Nagios, Apache y SNMP requieren
-instalación y configuración en la VM para verificar su operación real.
-Ejecuta capturas y escaneos en la red autorizada del laboratorio.
+En AlmaLinux se necesitan `tshark`, `nmap` y las herramientas básicas de
+Bash/GNU. Para abrir Cacti y Nagios se requiere una sesión gráfica con
+`xdg-utils` y un navegador predeterminado configurado:
 
-En Git Bash puedes revisar sintaxis y navegación. Las consultas de servicios
-requieren Linux con systemd; el módulo informa cuando ese entorno falta.
+```bash
+sudo dnf install xdg-utils firefox
+xdg-settings set default-web-browser firefox.desktop
+```
 
-Se verificó la sintaxis local y el comportamiento mediante herramientas
-simuladas. Quedan pendientes las pruebas de servicios, conectividad,
-capturas, escaneos y actualización de gráficas en la VM.
+Ejecuta capturas y escaneos en la red autorizada del laboratorio. Si ejecutas
+por SSH sin entorno gráfico, el módulo mostrará la URL para abrirla manualmente.

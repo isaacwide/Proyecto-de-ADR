@@ -39,100 +39,26 @@ seguridad_menu() {
     done
 }
 
-# Consulta servicios; no los inicia ni modifica su configuración.
-seguridad_servicio() {
-    local servicio="$1" carga estado
+# Abre una URL solo con el navegador predeterminado del escritorio.
+seguridad_abrir_navegador() {
+    local url="$1"
 
-    if ! command -v systemctl >/dev/null 2>&1; then
-        echo "Esta consulta requiere Linux con systemd (no funciona en Git Bash)."
-        return 2
-    fi
-
-    if ! carga=$(systemctl show "$servicio" --property=LoadState --value 2>/dev/null); then
-        echo "No se pudo consultar systemd. Comprueba el entorno y los permisos."
-        return 2
-    fi
-
-    if [[ "$carga" == "not-found" || -z "$carga" ]]; then
-        echo "$servicio: servicio no encontrado."
+    if ! command -v xdg-open >/dev/null 2>&1; then
+        echo "No se encontró xdg-open para usar el navegador predeterminado; abre manualmente: $url"
         return 1
     fi
 
-    estado=$(systemctl is-active "$servicio" 2>/dev/null)
-    echo "$servicio: ${estado:-estado desconocido}"
-    [[ "$estado" == "active" ]]
+    echo "Abra el siguiente enlace con Ctrl + clic en su navegador predeterminado:"
+    echo "  $url"
+  
 }
 
 seguridad_cacti() {
-    local resultado=0 codigo url="${CACTI_URL:-http://localhost/cacti/}"
-
-    echo "=== Servicios de Cacti en Fedora ==="
-    seguridad_servicio httpd || resultado=$?
-    [[ "$resultado" == 2 ]] && return 2
-    seguridad_servicio snmpd || resultado=$?
-    [[ "$resultado" == 2 ]] && return 2
-
-    if ! command -v curl >/dev/null 2>&1; then
-        echo "Falta curl para consultar la página de Cacti."
-        return 1
-    fi
-
-    case "$url" in
-        http://*|https://*) ;;
-        *) echo "CACTI_URL debe comenzar con http:// o https://."; return 1 ;;
-    esac
-
-    echo "Consultando: $url"
-    if ! codigo=$(curl --silent --show-error --location --max-redirs 3 \
-        --proto '=http,https' --proto-redir '=http,https' \
-        --connect-timeout 3 --max-time 10 --output /dev/null \
-        --write-out '%{http_code}' --url "$url"); then
-        echo "No se pudo conectar con la página de Cacti."
-        return 1
-    fi
-
-    case "$codigo" in
-        2??) echo "La página respondió (HTTP $codigo)." ;;
-        401|403) echo "Acceso restringido (HTTP $codigo); revisa la autenticación y los permisos."; resultado=1 ;;
-        *) echo "Respuesta HTTP inesperada: $codigo"; resultado=1 ;;
-    esac
-
-    echo "Abre $url en el navegador y verifica que las gráficas tengan datos recientes."
-    echo "La respuesta HTTP por sí sola no confirma que las gráficas estén actualizadas."
-    return "$resultado"
+    seguridad_abrir_navegador "http://192.168.122.117/cacti/"
 }
 
 seguridad_nagios() {
-    local destino resultado=0
-
-    echo "=== Estado de Nagios ==="
-    seguridad_servicio nagios || resultado=$?
-    [[ "$resultado" == 2 ]] && return 2
-
-    read -r -p "IP o nombre de una terminal POS (Enter para volver): " destino || return "$resultado"
-    [[ -z "$destino" ]] && return "$resultado"
-
-    # Acepta direcciones y nombres, evitando opciones o expresiones de shell.
-    if [[ ! "$destino" =~ ^[a-zA-Z0-9][a-zA-Z0-9.:-]*$ ]]; then
-        echo "Introduce una sola IP o nombre de equipo, sin espacios."
-        return 1
-    fi
-
-    if ! command -v ping >/dev/null 2>&1; then
-        echo "Falta ping para comprobar conectividad."
-        return 1
-    fi
-
-    echo "Comprobando conectividad con $destino..."
-    if ping -c 3 -W 2 "$destino"; then
-        echo "La terminal responde a ping."
-    else
-        echo "Sin respuesta a ping: puede haber un problema de red o un bloqueo de ICMP."
-        resultado=1
-    fi
-
-    echo "Esta consulta es puntual; el monitoreo continuo de POS se configura en Nagios."
-    return "$resultado"
+    seguridad_abrir_navegador "http://192.168.122.117/nagios/"
 }
 
 seguridad_captura() {
